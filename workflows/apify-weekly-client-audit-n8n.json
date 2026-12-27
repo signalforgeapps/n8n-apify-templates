@@ -1,0 +1,284 @@
+{
+  "name": "SignalForge — Weekly Client Site Audit via Apify (llms.txt + Email + WCAG 2.2 -> Slack)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "weeksInterval": 1,
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 8,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "sf-apify-audit-trigger",
+      "name": "Weekly Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\n  \"domains\": [\"example.com\", \"your-client-store.com\"],\n  \"urls\": [\"https://example.com\", \"https://your-client-store.com\"]\n}",
+        "options": {}
+      },
+      "id": "sf-apify-audit-set",
+      "name": "Set Client Domains",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        440,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/signalforge_io~llms-txt-geo-auditor-generator/run-sync-get-dataset-items",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "token",
+              "value": "={{ $env.APIFY_API_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ urls: $json.urls, generateLlmsTxt: false }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "sf-apify-llms",
+      "name": "Apify: llms.txt & GEO Auditor",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/signalforge_io~email-deliverability-grader/run-sync-get-dataset-items",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "token",
+              "value": "={{ $env.APIFY_API_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ domains: $json.domains }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "sf-apify-email",
+      "name": "Apify: Email Deliverability Grader",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/signalforge_io~wcag-ada-accessibility-auditor/run-sync-get-dataset-items",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "token",
+              "value": "={{ $env.APIFY_API_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ urls: $json.urls }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "sf-apify-wcag",
+      "name": "Apify: WCAG 2.2 Accessibility Auditor",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "numberInputs": 3
+      },
+      "id": "sf-apify-merge",
+      "name": "Merge 3 Audit Datasets",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        980,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all().map(i => i.json);\nconst lines = items.map(r => {\n  const target = r.domain || r.url || 'unknown';\n  const score = r.score ?? r.overallScore ?? r.accessibilityScore ?? 'n/a';\n  const grade = r.grade ? ` (${r.grade})` : '';\n  return `• ${target}: score ${score}${grade}`;\n});\nreturn [{ json: { text: `*Weekly SignalForge Client Audit*\\n${lines.join('\\n')}\\nFull interactive reports: https://signalforgeapps.com/report/`, rows: items } }];"
+      },
+      "id": "sf-apify-format",
+      "name": "Format Slack & Sheet Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SLACK_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.text }) }}",
+        "options": {}
+      },
+      "id": "sf-apify-slack",
+      "name": "Send Slack / Webhook Summary",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1440,
+        320
+      ]
+    }
+  ],
+  "connections": {
+    "Weekly Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Set Client Domains",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Client Domains": {
+      "main": [
+        [
+          {
+            "node": "Apify: llms.txt & GEO Auditor",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Apify: Email Deliverability Grader",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Apify: WCAG 2.2 Accessibility Auditor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apify: llms.txt & GEO Auditor": {
+      "main": [
+        [
+          {
+            "node": "Merge 3 Audit Datasets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apify: Email Deliverability Grader": {
+      "main": [
+        [
+          {
+            "node": "Merge 3 Audit Datasets",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Apify: WCAG 2.2 Accessibility Auditor": {
+      "main": [
+        [
+          {
+            "node": "Merge 3 Audit Datasets",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Merge 3 Audit Datasets": {
+      "main": [
+        [
+          {
+            "node": "Format Slack & Sheet Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Slack & Sheet Summary": {
+      "main": [
+        [
+          {
+            "node": "Send Slack / Webhook Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "description": "Weekly agency client audit combining SignalForge's llms.txt GEO Auditor, Email Deliverability Grader, and WCAG 2.2 Accessibility Auditor on Apify."
+  },
+  "tags": [
+    {
+      "name": "SignalForge"
+    },
+    {
+      "name": "Apify"
+    },
+    {
+      "name": "Agency Audit"
+    }
+  ]
+}

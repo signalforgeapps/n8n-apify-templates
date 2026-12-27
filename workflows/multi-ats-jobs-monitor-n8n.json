@@ -1,0 +1,141 @@
+{
+  "name": "SignalForge — Daily Multi-ATS Job Monitor (Greenhouse, Lever, Ashby, Comeet -> Slack)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 8,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "sf-ats-trigger",
+      "name": "Daily Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/signalforge_io~comeet-tech-jobs-api/run-sync-get-dataset-items",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "token",
+              "value": "={{ $env.APIFY_API_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"careerUrls\": [\n    \"https://boards.greenhouse.io/stripe\",\n    \"https://jobs.ashbyhq.com/linear\"\n  ],\n  \"keywords\": [\n    \"engineer\",\n    \"growth\",\n    \"shopify\",\n    \"accessibility\"\n  ],\n  \"maxJobsPerCompany\": 50\n}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "sf-ats-apify",
+      "name": "Apify: Multi-ATS Career Site Jobs API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const jobs = $input.all().map(i => i.json).filter(j => j.title || j.jobTitle);\nif (!jobs.length) return [];\nconst top = jobs.slice(0, 15).map(j => `• *${j.company || j.companyName || 'Company'}* — ${j.title || j.jobTitle} (${j.location || 'Remote/Unspecified'}) — ${j.url || j.applyUrl || ''}`);\nreturn [{ json: { count: jobs.length, text: `*Daily Multi-ATS Job Signals (${jobs.length} matching roles)*\\n${top.join('\\n')}\\nPowered by SignalForge: https://signalforgeapps.com/apis/comeet-jobs-api/` } }];"
+      },
+      "id": "sf-ats-format",
+      "name": "Format Job Alert Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        740,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SLACK_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.text }) }}",
+        "options": {}
+      },
+      "id": "sf-ats-slack",
+      "name": "Send Slack / Webhook Digest",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        980,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Daily Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Apify: Multi-ATS Career Site Jobs API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apify: Multi-ATS Career Site Jobs API": {
+      "main": [
+        [
+          {
+            "node": "Format Job Alert Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Job Alert Digest": {
+      "main": [
+        [
+          {
+            "node": "Send Slack / Webhook Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "description": "Daily multi-ATS job monitoring across Greenhouse, Lever, Ashby, and Comeet using SignalForge's Career Site Jobs API on Apify."
+  },
+  "tags": [
+    {
+      "name": "SignalForge"
+    },
+    {
+      "name": "Apify"
+    },
+    {
+      "name": "Hiring Signals"
+    }
+  ]
+}

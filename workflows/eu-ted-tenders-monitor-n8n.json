@@ -1,0 +1,143 @@
+{
+  "name": "SignalForge — Daily EU TED Public Tenders Monitor",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 7,
+              "triggerAtMinute": 30
+            }
+          ]
+        }
+      },
+      "id": "sf-ted-trigger-1",
+      "name": "Daily Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/signalforge_io~eu-ted-public-tenders-api/run-sync-get-dataset-items",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.APIFY_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"cpvCodes\": [\"72*\", \"48*\"],\n  \"countryCodes\": [\"DEU\", \"FRA\", \"NLD\"],\n  \"noticeType\": \"cn-standard\",\n  \"publicationDateFrom\": \"{{ $now.minus({ days: 1 }).toFormat('yyyy-MM-dd') }}\",\n  \"maxResults\": 25\n}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "sf-ted-apify-2",
+      "name": "Fetch EU TED Tenders (Apify)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const notices = $input.all().map((item) => item.json).filter((n) => n && (n.noticeId || n.title));\n\nif (notices.length === 0) {\n  return [];\n}\n\nconst top = notices.slice(0, 15);\nconst lines = [\n  `*Daily EU TED Procurement Digest — ${notices.length} new notice(s)*`,\n  ''\n];\n\nfor (const n of top) {\n  const title = n.title || n.noticeTitle || 'Untitled Notice';\n  const buyer = n.buyerName || n.buyer || 'Public Buyer';\n  const country = Array.isArray(n.buyerCountries) ? n.buyerCountries.join(', ') : (n.country || n.buyerCountry || '');\n  const deadline = n.submissionDeadline || n.deadline || 'See notice';\n  const value = n.estimatedValue ? ` | Est: ${n.estimatedValue} ${n.estimatedCurrency || n.currency || 'EUR'}` : '';\n  const url = n.tedUrl || n.url || '';\n  lines.push(`• *${title}* (${country})\n  Buyer: ${buyer} | Deadline: ${deadline}${value}\n  ${url}`);\n}\n\nlines.push('', 'Powered by SignalForge EU TED API: https://signalforgeapps.com/apis/eu-ted-tenders-api/');\n\nreturn [{\n  json: {\n    count: notices.length,\n    text: lines.join('\\n'),\n    notices: top\n  }\n}];"
+      },
+      "id": "sf-ted-format-3",
+      "name": "Filter & Format Tender Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        760,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SLACK_WEBHOOK_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.text }) }}",
+        "options": {}
+      },
+      "id": "sf-ted-webhook-4",
+      "name": "Send Slack / Email / Sheets Webhook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1020,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Daily Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Fetch EU TED Tenders (Apify)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch EU TED Tenders (Apify)": {
+      "main": [
+        [
+          {
+            "node": "Filter & Format Tender Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter & Format Tender Digest": {
+      "main": [
+        [
+          {
+            "node": "Send Slack / Email / Sheets Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "signalforge-template-eu-ted-tenders"
+  }
+}
